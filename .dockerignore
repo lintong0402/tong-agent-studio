@@ -1,0 +1,25 @@
+# Python 虚拟环境（macOS 的二进制，绝不能带进 Linux 镜像）
+.venv/
+venv/
+
+# 版本控制与 IDE
+.git/
+.gitignore
+.idea/
+
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# 运行时数据（容器里靠 volume 挂载，不打进镜像）
+data/
+
+# 密钥（运行时由 env_file 注入）
+.env
+
+# 文档与本地配置
+*.md
+docker-compose.yml
+Dockerfile
+.dockerignore
