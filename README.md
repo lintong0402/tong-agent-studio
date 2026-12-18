@@ -31,7 +31,7 @@
                      │ POST /chat  {thread_id, user_input}
                      ▼
         ┌────────────────────────────┐
-        │   FastAPI  app/main.py     │
+        │   FastAPI  src/main.py     │
         └────────────┬───────────────┘
                      │  graph.invoke(state, config)
                      ▼
@@ -43,7 +43,7 @@
                      │  AgentState.messages（add_messages 累加）
                      ▼
         ┌────────────────────────────┐
-        │  ChatOpenAI → DeepSeek     │  app/workflow/nodes.py
+        │  ChatOpenAI → DeepSeek     │  src/workflow/nodes.py
         └────────────┬───────────────┘
                      │
                      ▼
@@ -143,7 +143,7 @@ PYTHONPATH=. python scripts/test_graph.py
 再启动 HTTP 服务：
 
 ```bash
-PYTHONPATH=. uvicorn app.main:app --reload
+PYTHONPATH=. uvicorn src.main:app --reload
 ```
 
 打开 <http://localhost:8000/docs> 即可在浏览器里调试。
@@ -251,9 +251,9 @@ PYTHONPATH=. python scripts/inspect_checkpoints.py demo -v      # 连同 checkpo
 
 ```
 tong-agent-studio/
-├── app/
+├── src/
 │   ├── config.py              # 环境变量与路径初始化
-│   ├── main.py                # FastAPI 入口
+│   ├── main.py                # FastAPI 入口（应用对象名为 app）
 │   └── workflow/
 │       ├── state.py           # AgentState 定义
 │       ├── nodes.py           # 节点实现
@@ -261,12 +261,15 @@ tong-agent-studio/
 ├── scripts/
 │   ├── test_graph.py          # 命令行验证图链路
 │   └── inspect_checkpoints.py # checkpoint 内容查看
+├── docs/
+│   └── docker-notes.md        # Docker 配置详解与命令速查
 ├── data/checkpoints/          # 运行时数据（不入库）
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .env.example
 ├── LICENSE
-└── requirements.txt
+├── requirements.in            # 直接依赖（人工维护）
+└── requirements.txt           # 全量锁定（自动生成）
 ```
 
 ---

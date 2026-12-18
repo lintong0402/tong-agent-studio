@@ -1,4 +1,4 @@
-from app.workflow.builder import graph
+from src.workflow.builder import graph
 
 
 if __name__ == "__main__":

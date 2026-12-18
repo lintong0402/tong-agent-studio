@@ -1,8 +1,8 @@
 from langgraph.graph import StateGraph
 from langgraph.checkpoint.sqlite import SqliteSaver
-from app.workflow.state import AgentState
-from app.workflow.nodes import chat_node
-from app.config import CHECKPOINT_DB_PATH
+from src.workflow.state import AgentState
+from src.workflow.nodes import chat_node
+from src.config import CHECKPOINT_DB_PATH
 import sqlite3
 
 builder = StateGraph(AgentState)

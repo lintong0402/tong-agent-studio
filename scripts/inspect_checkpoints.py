@@ -11,7 +11,7 @@ import sys
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from app.config import CHECKPOINT_DB_PATH
+from src.config import CHECKPOINT_DB_PATH
 
 
 def list_threads(saver):

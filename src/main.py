@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Body
 from pydantic import BaseModel
-from app.workflow.builder import graph
+from src.workflow.builder import graph
 
 app = FastAPI(title="Tong Agent Studio")
 

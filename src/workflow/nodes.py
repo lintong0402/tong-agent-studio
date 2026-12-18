@@ -1,6 +1,6 @@
 from langchain_openai import ChatOpenAI
-from app.config import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL
-from app.workflow.state import AgentState
+from src.config import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL
+from src.workflow.state import AgentState
 
 
 llm = ChatOpenAI(
