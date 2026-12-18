@@ -1,0 +1,18 @@
+# 直接依赖清单（人工维护）
+#
+# 这里只写「项目代码里真正 import 的包」。
+# 完整锁定见 requirements.txt，那个文件由 pip freeze 生成，不要手改。
+#
+# 更新流程：
+#   1. 在这里增删包
+#   2. pip install -r requirements.in
+#   3. pip freeze > requirements.txt
+
+langchain>=1.7.0
+langgraph>=1.3.4
+langchain-openai>=1.8.11
+langgraph-checkpoint-sqlite>=3.2.0
+
+fastapi>=0.168.3
+uvicorn>=0.58.0
+python-dotenv>=1.2.4
