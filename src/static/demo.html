@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本地资料管家 · ReAct 演示</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+    background: #f5f7fb; color: #1b2330;
+    height: 100vh; display: flex; flex-direction: column;
+  }
+  header {
+    padding: 16px 24px; background: #fff;
+    border-bottom: 1px solid #e6ebf5;
+    display: flex; align-items: center; gap: 12px;
+  }
+  header .dot { width: 10px; height: 10px; border-radius: 50%; background: #2f6bff; }
+  header h1 { font-size: 15px; font-weight: 600; }
+  header .meta { margin-left: auto; font-size: 12px; color: #98a2b3; font-family: ui-monospace, monospace; }
+  main { flex: 1; overflow-y: auto; padding: 24px; }
+  .msg { max-width: 760px; margin: 0 auto 18px; display: flex; gap: 10px; }
+  .msg .who {
+    flex: 0 0 28px; height: 28px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 600;
+  }
+  .user .who { background: #e8eefc; color: #2f6bff; }
+  .bot .who { background: #eef7f4; color: #0e9f8c; }
+  .bubble {
+    background: #fff; border: 1px solid #e6ebf5; border-radius: 10px;
+    padding: 12px 14px; font-size: 14px; line-height: 1.7; white-space: pre-wrap;
+    word-break: break-word; flex: 1;
+  }
+  .user .bubble { background: #2f6bff; color: #fff; border-color: #2f6bff; }
+  .trace {
+    margin-top: 10px; border-top: 1px dashed #e6ebf5; padding-top: 10px;
+  }
+  .trace summary {
+    cursor: pointer; font-size: 12px; color: #667085; user-select: none;
+  }
+  .trace .item {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px; color: #475467; background: #f8fafc;
+    border: 1px solid #eef2f8; border-radius: 6px;
+    padding: 6px 8px; margin-top: 6px; line-height: 1.6;
+  }
+  .trace .item b { color: #2f6bff; font-weight: 600; }
+  .trace .item.err b { color: #d92d20; }
+  /* 工具返回内容是文件片段，可能是任意文本：默认折三行，点“展开”看全文 */
+  .trace .out {
+    white-space: pre-wrap; word-break: break-all; margin-top: 4px;
+  }
+  .trace .out.clamped {
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .trace .more {
+    color: #2f6bff; cursor: pointer; font-size: 11px; margin-top: 2px;
+    display: inline-block; user-select: none;
+  }
+  footer {
+    padding: 14px 24px 20px; background: #fff; border-top: 1px solid #e6ebf5;
+  }
+  .composer { max-width: 760px; margin: 0 auto; display: flex; gap: 10px; }
+  input {
+    flex: 1; padding: 12px 14px; font-size: 14px;
+    border: 1px solid #dfe5f0; border-radius: 10px; outline: none;
+    font-family: inherit;
+  }
+  input:focus { border-color: #2f6bff; box-shadow: 0 0 0 3px rgba(47,107,255,.12); }
+  button {
+    padding: 0 22px; font-size: 14px; font-weight: 600; color: #fff;
+    background: #2f6bff; border: 0; border-radius: 10px; cursor: pointer;
+  }
+  button:disabled { background: #b9c7e6; cursor: not-allowed; }
+  .hint { max-width: 760px; margin: 8px auto 0; font-size: 12px; color: #98a2b3; }
+  .hint code { background: #f2f5fa; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot"></span>
+  <h1>本地资料管家</h1>
+  <span class="meta" id="thread"></span>
+</header>
+
+<main id="list">
+  <div class="msg bot">
+    <div class="who">AI</div>
+    <div class="bubble">试试问我：<br>· sandbox 下有哪些目录<br>· 找文件名带 config 的文件<br>· 我上周改过一个 config，忘了在哪个项目里</div>
+  </div>
+</main>
+
+<footer>
+  <div class="composer">
+    <input id="q" placeholder="问点什么…（Enter 发送）" autocomplete="off">
+    <button id="send">发送</button>
+  </div>
+  <div class="hint">走 <code>POST /chat/react</code> · 工具只读 · 结果下方可展开「工具调用」</div>
+</footer>
+
+<script>
+const list = document.getElementById('list');
+const input = document.getElementById('q');
+const btn = document.getElementById('send');
+
+// 每个标签页一个会话 id，刷新就换新会话
+const threadId = 'demo-' + Math.random().toString(36).slice(2, 10);
+document.getElementById('thread').textContent = threadId;
+
+function addMsg(role, text) {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.textContent = role === 'user' ? '我' : 'AI';
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.textContent = text;
+  wrap.append(who, bubble);
+  list.appendChild(wrap);
+  list.scrollTop = list.scrollHeight;
+  return bubble;
+}
+
+function attachTrace(bubble, trace, meta) {
+  if (!trace || !trace.length) return;
+  const box = document.createElement('details');
+  box.className = 'trace';
+  const sum = document.createElement('summary');
+  sum.textContent = `工具调用 ${trace.length} 次 · ${meta.rounds} 轮 · ${meta.elapsed_ms}ms`;
+  box.appendChild(sum);
+  trace.forEach(t => {
+    const item = document.createElement('div');
+    item.className = 'item' + (t.ok ? '' : ' err');
+
+    // 头部：序号 + 工具名(参数)。全部 textContent 拼装，避免文件内容里的尖括号被当 HTML 执行
+    const head = document.createElement('div');
+    const args = JSON.stringify(t.args);
+    head.append(document.createTextNode(`${t.round}. `));
+    const nameEl = document.createElement('b');
+    nameEl.textContent = t.name;
+    head.append(nameEl, document.createTextNode(`(${args}) ${t.ok ? '' : '✕'}`));
+    item.appendChild(head);
+
+    // 正文：完整结果（detail），默认折三行
+    const out = document.createElement('div');
+    out.className = 'out clamped';
+    out.textContent = t.detail || t.summary || '';
+    item.appendChild(out);
+
+    const full = t.detail || t.summary || '';
+    if (t.chars > 100 || t.truncated) {
+      const more = document.createElement('span');
+      more.className = 'more';
+      const label = () => `展开全文（${t.chars} 字符${t.truncated ? '，仅显示前 ' + full.length : ''}）`;
+      more.textContent = label();
+      more.onclick = () => {
+        const on = out.classList.toggle('clamped');
+        more.textContent = on ? label() : '收起';
+      };
+      item.appendChild(more);
+    }
+    box.appendChild(item);
+  });
+  bubble.appendChild(box);
+}
+
+async function send() {
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  btn.disabled = true;
+  addMsg('user', text);
+  const bubble = addMsg('bot', '思考中…');
+
+  try {
+    const res = await fetch('/chat/react', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ thread_id: threadId, user_input: text })
+    });
+    if (!res.ok) {
+      const detail = await res.text();
+      bubble.textContent = `请求失败 ${res.status}\n${detail}`;
+      return;
+    }
+    const data = await res.json();
+    bubble.textContent = data.reply || '（无内容）';
+    attachTrace(bubble, data.tool_trace, data);
+  } catch (e) {
+    bubble.textContent = '网络错误：' + e.message;
+  } finally {
+    btn.disabled = false;
+    input.focus();
+  }
+}
+
+btn.addEventListener('click', send);
+input.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+</script>
+</body>
+</html>

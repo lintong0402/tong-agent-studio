@@ -6,3 +6,11 @@ data/
 .idea/
 .DS_Store
 docs/
+
+# 演示数据：内容由 scripts/make_demo_sandbox.py 生成，仓库里只留空目录
+sandbox/*
+!sandbox/.gitkeep
+
+# 运行日志：内容每次跑都会变，仓库里只留空目录
+logs/*
+!logs/.gitkeep

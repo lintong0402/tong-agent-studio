@@ -6,6 +6,23 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    environment:
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      # 日志出口：默认文件 + 控制台各一份。
+      # 只想留文件（避免 docker logs 里重复看一遍）：LOG_TO_CONSOLE=false
+      - LOG_DIR=/app/logs
+      - LOG_TO_FILE=${LOG_TO_FILE:-true}
+      - LOG_TO_CONSOLE=${LOG_TO_CONSOLE:-true}
+      # 调参入口：`MAX_ROUNDS=1 docker compose up -d --build` 就能把上限压到 1 来压测兜底。
+      # 不在这里透传的话，命令行里设的变量进不了容器（env_file 只读 .env）。
+      - MAX_ROUNDS=${MAX_ROUNDS:-5}
+      - MAX_CONTEXT_MESSAGES=${MAX_CONTEXT_MESSAGES:-40}
     volumes:
+      # 读写：SQLite checkpoint 要落盘
       - ./data:/app/data
+      # 读写：应用日志落到宿主机 ./logs/app.log，直接在 Mac 上 tail -f（不映射就只活在容器里）
+      - ./logs:/app/logs
+      # 只读：Agent 能看到的全部世界。冒号后的 :ro 是内核级只读，
+      # 容器内进程写不进去（设计文档 §2.3）
+      - ./sandbox:/app/sandbox:ro
     restart: unless-stopped

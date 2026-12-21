@@ -26,7 +26,7 @@
 
 ```
                  Client
-        （curl / Swagger / 后续前端）
+        （curl / Swagger / 后续演示界面）
                      │
                      │ POST /chat  {thread_id, user_input}
                      ▼
@@ -75,6 +75,8 @@
 | checkpoint 查看工具 | ✅ | `scripts/inspect_checkpoints.py` |
 | 工具调用 / RAG / 流式输出 | ❌ | 见 Roadmap |
 
+**下一步：v0.2 工具调用（ReAct）**——让模型自己决定要不要调工具、调完是否再来一轮。
+
 ---
 
 ## Roadmap
@@ -82,12 +84,33 @@
 | 版本 | 目标 | 关键技术点 | 状态 |
 |---|---|---|---|
 | v0.1 | 最小可运行链路 | `StateGraph` 单节点编排、`AgentState` + `add_messages`、DeepSeek 接入、`SqliteSaver` 按 `thread_id` 持久化、FastAPI `/chat`、Docker 部署 | ✅ 已完成 |
-| v0.2 | 流式输出 + 多轮对话完善 | SSE / `astream_events`，前端逐字渲染 | 计划中 |
-| v0.3 | 工具调用（ReAct） | `bind_tools`、条件边、ToolNode、循环终止判断 | 计划中 |
-| v0.4 | 知识库问答 | 文档切分、embedding、向量库、检索节点 | 计划中 |
-| v0.5 | 语音交互 | ASR / TTS 接入，语音转文本后进同一张图 | 计划中 |
-| v0.6 | 设备控制 | 结构化指令 → 硬件动作，Agent 输出落到真实世界 | 计划中 |
-| v1.0 | 可交付形态 | 前端界面、鉴权、多 worker、Postgres 存储 | 计划中 |
+| v0.2 | 工具调用（ReAct） | `bind_tools`、`ToolNode`、条件边、循环终止判断 | 进行中 |
+| v0.3 | 流式输出 | `astream_events`、SSE、`curl -N` 验证 | 计划中 |
+| v0.4 | 知识库问答（RAG） | 文档切分、embedding、向量库、检索封装为工具 | 计划中 |
+| v0.5 | 人工介入与可恢复执行 | `interrupt`、断点续跑、durable execution | 计划中 |
+| v0.6 | 记忆完善 | 会话摘要压缩、长期记忆 | 计划中 |
+| v0.7 | 演示界面 | Chainlit / Gradio（纯 Python，不写前端） | 计划中 |
+| v0.8 | 语音交互 | ASR / TTS 接入，语音转文本后进同一张图 | 计划中 |
+| v0.9 | 设备控制 | 结构化指令 → 硬件动作，Agent 输出落到真实世界 | 计划中 |
+| v1.0 | 可交付形态 | Postgres 存储、鉴权、多 worker、可观测性 | 计划中 |
+
+### 为什么是这个顺序
+
+**1. 工具调用排在第二个，因为它决定这张图有没有"形状"。**
+
+v0.1 的图是 `START → chat → END`，一条直线，本质上和一个普通 HTTP 接口没有区别。加上条件边和循环之后，才第一次出现"模型自己决定下一步走哪"——这是 Agent 与链式调用的分水岭。没有这一层，后面的检索、语音、设备控制都只是在往直线上挂节点。
+
+**2. 流式排在第三个，因为它是调试工具，不是展示功能。**
+
+调工具调用时，如果只拿得到最终响应，就无法判断模型选了哪个工具、参数传对没有。`astream_events` 能暴露 `on_tool_start` / `on_tool_end` 这类中间事件，先有可观测性，再调复杂逻辑。它本身实现成本也很低：主要工作在服务端，FastAPI 用 `StreamingResponse` 包一层 SSE 即可，消费方只是被动接收。
+
+**3. 前端排到 v0.7，因为它是"壳"，而且接口还会变。**
+
+v0.2 到 v0.5 每一版都会改动 `/chat` 的响应结构（工具调用要返回 tool_calls，流式要改成 SSE，人工介入要返回 interrupt 状态）。此时写前端，等于每加一个后端能力就重写一次界面。而面试和分享场景真正被看的是**图怎么编排、状态怎么流动、工具怎么调度**，不是页面美观度。
+
+需要图形界面时有两条零前端成本的路径：开发期用 LangGraph 自带的 Studio 做单步调试（可视化图、逐节点看 state 变化），演示期用 Chainlit（`pip install chainlit`，几十行 Python 就能出完整聊天界面，流式逐字渲染是内置的）。自研前端放到 v1.0 之后，甚至永远不做。
+
+> **执行说明**：只锁最近两个版本（v0.2、v0.3），再往后的版本保留为方向而不是承诺——技术栈会变，优先级也会变，写死太远的计划反而会绑住手脚。
 
 进度会同步到公众号「桐向朝阳」的实践记录里。
 
@@ -116,6 +139,16 @@ OpenAI 兼容协议。这意味着换模型只改三个环境变量，代码零�
 ---
 
 ## 快速开始
+
+### 先准备演示数据（两种方式都要）
+
+`sandbox/` 里的内容**不进版本库**（它是给 Agent 看的假数据，不是源码），clone 下来是空目录。跑一次脚本重建：
+
+```bash
+python3 scripts/make_demo_sandbox.py
+```
+
+生成 8 个文件，含一个 7000 行 / 314KB 的大日志，覆盖列目录、按名搜、按内容搜、读文件四类演示。
 
 ### 方式一：本地运行
 
@@ -157,7 +190,10 @@ cp .env.example .env
 # 填入 API Key
 
 docker compose up -d --build
-docker compose logs -f
+
+# 日志：文件与控制台各一份
+tail -f logs/app.log          # 宿主机直接看（推荐）
+docker compose logs -f        # 容器标准输出
 ```
 
 > 国内拉取 `python:3.11-slim` 常超时，建议先在 Docker Desktop → Settings → Docker Engine 配置镜像加速：
@@ -214,6 +250,8 @@ curl -X POST http://localhost:8000/chat -H "Content-Type: application/json" \
 
 checkpoint 数据落在 `data/checkpoints/langgraph.db`（已在 `.gitignore` 中，不进仓库）。
 
+> **`sandbox/` 是只读沙箱，不是代码执行沙箱。** 它是 Agent 能读到的文件根目录，以 `:ro` 挂载进容器，路径不允许逃逸。内容不进仓库，由 `scripts/make_demo_sandbox.py` 生成。
+
 SQLite 里只有两张表：
 
 | 表 | 作用 |
@@ -264,6 +302,8 @@ tong-agent-studio/
 ├── docs/
 │   └── docker-notes.md        # Docker 配置详解与命令速查
 ├── data/checkpoints/          # 运行时数据（不入库）
+├── logs/                      # 应用日志 app.log（映射到容器 /app/logs，内容不入库）
+├── sandbox/                   # Agent 可读的文件根目录（只读挂载，内容不入库）
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .env.example
