@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本地资料管家 · 流式演示</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+    background: #f5f7fb; color: #1b2330;
+    height: 100vh; display: flex; flex-direction: column;
+  }
+  header {
+    padding: 16px 24px; background: #fff;
+    border-bottom: 1px solid #e6ebf5;
+    display: flex; align-items: center; gap: 12px;
+  }
+  header .dot { width: 10px; height: 10px; border-radius: 50%; background: #2f6bff; }
+  header h1 { font-size: 15px; font-weight: 600; }
+  header .meta { margin-left: auto; font-size: 12px; color: #98a2b3; font-family: ui-monospace, monospace; }
+
+  /* 模式开关：勾上走流式，取消走一次性。放在这儿的目的是做对比截图 */
+  .switch {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 12px; color: #475467; cursor: pointer; user-select: none;
+    padding: 5px 10px; border: 1px solid #dfe5f0; border-radius: 8px;
+  }
+  .switch input { cursor: pointer; }
+
+  main { flex: 1; overflow-y: auto; padding: 24px; }
+  .msg { max-width: 760px; margin: 0 auto 18px; display: flex; gap: 10px; }
+  .msg .who {
+    flex: 0 0 28px; height: 28px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 600;
+  }
+  .user .who { background: #e8eefc; color: #2f6bff; }
+  .bot .who { background: #eef7f4; color: #0e9f8c; }
+  .bubble {
+    background: #fff; border: 1px solid #e6ebf5; border-radius: 10px;
+    padding: 12px 14px; font-size: 14px; line-height: 1.7; white-space: pre-wrap;
+    word-break: break-word; flex: 1; min-height: 22px;
+  }
+  .user .bubble { background: #2f6bff; color: #fff; border-color: #2f6bff; }
+
+  /* 首 token 到达前的空窗期：转圈文字。它和垫话是两段时间，别混 */
+  .status { color: #98a2b3; font-size: 13px; }
+  .status::after {
+    content: ''; display: inline-block; width: 6px; height: 6px;
+    margin-left: 6px; border-radius: 50%; background: #2f6bff;
+    animation: pulse 1s infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity: .25 } 50% { opacity: 1 } }
+
+  /* 草稿区：模型这一轮说的话，还不知道是过程还是答案，先灰着 */
+  .draft { color: #98a2b3; }
+  .draft:empty { display: none; }
+
+  /* 垫话：服务端补的过渡语，不是模型说的。比正文小一号、更淡 */
+  .nudge { color: #98a2b3; font-size: 13px; margin-bottom: 6px; }
+  .nudge:empty { display: none; }
+
+  /* 工具状态条：一次调用一行 */
+  .tool {
+    display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px; color: #475467;
+    background: #f8fafc; border: 1px solid #eef2f8; border-radius: 6px;
+    padding: 5px 8px; margin: 4px 0;
+  }
+  .tool .ico { color: #2f6bff; }
+  .tool.done .ico { color: #0e9f8c; }
+  .tool.fail .ico { color: #d92d20; }
+  .tool .stat { margin-left: auto; color: #98a2b3; }
+
+  /* 正文：结论只放这里，markdown 在 done 时整体渲染一次 */
+  .body:empty { display: none; }
+  .body ul { margin: 4px 0 4px 20px; }
+  .body code {
+    background: #f2f5fa; padding: 1px 5px; border-radius: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
+  }
+  .body strong { font-weight: 600; }
+
+  .trace { margin-top: 10px; border-top: 1px dashed #e6ebf5; padding-top: 10px; }
+  .trace summary { cursor: pointer; font-size: 12px; color: #667085; user-select: none; }
+  .trace .item {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px; color: #475467; background: #f8fafc;
+    border: 1px solid #eef2f8; border-radius: 6px;
+    padding: 6px 8px; margin-top: 6px; line-height: 1.6;
+  }
+  .trace .item b { color: #2f6bff; font-weight: 600; }
+  .trace .item.err b { color: #d92d20; }
+  .trace .out { white-space: pre-wrap; word-break: break-all; margin-top: 4px; }
+  .trace .out.clamped {
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .trace .more {
+    color: #2f6bff; cursor: pointer; font-size: 11px; margin-top: 2px;
+    display: inline-block; user-select: none;
+  }
+
+  .err-box { color: #d92d20; font-size: 13px; }
+
+  footer { padding: 14px 24px 20px; background: #fff; border-top: 1px solid #e6ebf5; }
+  .composer { max-width: 760px; margin: 0 auto; display: flex; gap: 10px; }
+  input {
+    flex: 1; padding: 12px 14px; font-size: 14px;
+    border: 1px solid #dfe5f0; border-radius: 10px; outline: none;
+    font-family: inherit;
+  }
+  input:focus { border-color: #2f6bff; box-shadow: 0 0 0 3px rgba(47,107,255,.12); }
+  button {
+    padding: 0 22px; font-size: 14px; font-weight: 600; color: #fff;
+    background: #2f6bff; border: 0; border-radius: 10px; cursor: pointer;
+  }
+  button:disabled { background: #b9c7e6; cursor: not-allowed; }
+  .hint { max-width: 760px; margin: 8px auto 0; font-size: 12px; color: #98a2b3; }
+  .hint code { background: #f2f5fa; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot"></span>
+  <h1>本地资料管家</h1>
+  <label class="switch" title="勾上：逐字推送；取消：等全部算完一次性返回">
+    <input type="checkbox" id="mode" checked> 流式
+  </label>
+  <span class="meta" id="thread"></span>
+</header>
+
+<main id="list">
+  <div class="msg bot">
+    <div class="who">AI</div>
+    <div class="bubble">试试问我：<br>· sandbox 下有哪些目录<br>· 找文件名带 config 的文件<br>· 我上周改过一个 config，忘了在哪个项目里</div>
+  </div>
+</main>
+
+<footer>
+  <div class="composer">
+    <input id="q" placeholder="问点什么…（Enter 发送）" autocomplete="off">
+    <button id="send">发送</button>
+  </div>
+  <div class="hint">
+    走 <code>POST /chat/react/stream</code> · 工具只读 · 切换上面的开关可以对比两种传输方式
+  </div>
+</footer>
+
+<script>
+/* =========================================================================
+   这一页和 demo.html 的区别只有一个：回答是"边算边显示"还是"算完再显示"。
+   下面按顺序分六段，每段都能单独看懂：
+
+     1. 工具函数（转义、markdown、滚动）
+     2. 建一条 AI 气泡（草稿区 / 正文区 / 工具条）
+     3. SSE 读取（最核心，就是这一段的 40 行）
+     4. 事件分发（收到什么事件，页面怎么变）
+     5. 两条发送路径（流式 / 一次性）
+     6. 绑定界面
+   ========================================================================= */
+
+const list = document.getElementById('list');
+const input = document.getElementById('q');
+const btn = document.getElementById('send');
+const mode = document.getElementById('mode');
+
+// 每个标签页一个会话 id，刷新就换新会话（和老页面同一套规则）
+const threadId = 'stream-' + Math.random().toString(36).slice(2, 10);
+document.getElementById('thread').textContent = threadId;
+
+
+/* ============ 1. 工具函数 ============ */
+
+/**
+ * 把文本里的 < > & 换成实体。
+ *
+ * 为什么必须先转义：下面 renderMarkdown 最后要用 innerHTML 写进去，
+ * 而模型回复和文件内容里可能出现 <script> 这种字符串。
+ * 不转义的话，它会被浏览器当成真的标签执行——这就是 XSS。
+ * 先转义再拼我们自己生成的 <strong>/<ul>，就安全了。
+ */
+function esc(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** 行内语法：`代码` 和 **粗体**。只处理这两种，够用了。 */
+function inline(s) {
+  return s
+    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+}
+
+/**
+ * 极简 markdown，只支持三种：**粗体**、`行内代码`、- 列表。
+ *
+ * 为什么只在 done 时渲染一次，而不是边收边渲染：
+ * 流式过程中 ** 是分片到达的（先到 "**加"，再掉一个 "*"），
+ * 每帧都渲染的话，字会在"粗体"和"星号"之间来回闪。
+ * 纯文本流式 + 结束时渲染一次，既没有闪烁，代码也只有 20 行。
+ */
+function renderMarkdown(el, text) {
+  const out = [];
+  let listBuf = [];                    // 攒连续的 "- xxx" 行
+
+  const flushList = () => {
+    if (!listBuf.length) return;
+    out.push('<ul>' + listBuf.map(li => `<li>${li}</li>`).join('') + '</ul>');
+    listBuf = [];
+  };
+
+  for (const raw of esc(text).split('\n')) {
+    const m = raw.match(/^\s*[-*]\s+(.*)$/);
+    if (m) {
+      listBuf.push(inline(m[1]));      // 列表项，先攒着
+    } else {
+      flushList();                     // 遇到非列表行，先把列表封口
+      out.push(inline(raw));
+    }
+  }
+  flushList();
+
+  // 空行交给 CSS 的 white-space: pre-wrap 去保留
+  el.innerHTML = out.join('\n');
+}
+
+/**
+ * 只有用户本来就贴着底部时，才自动滚到底。
+ *
+ * 不判断的后果：用户想往上翻看历史，流式每来一个字就把他拽回底部，
+ * 完全没法看上一段。这是个很小但很致命的体验问题。
+ */
+function stickToBottom() {
+  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  if (nearBottom) list.scrollTop = list.scrollHeight;
+}
+
+function addUserMsg(text) {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg user';
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.textContent = '我';
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.textContent = text;
+  wrap.append(who, bubble);
+  list.appendChild(wrap);
+  stickToBottom();
+}
+
+
+/* ============ 2. 建一条 AI 气泡 ============ */
+
+/**
+ * 一条 AI 消息里有六个容器，从上到下按"用户看到的顺序"排：
+ *
+ *   status  「思考中…」      首 token 到达前显示，约 0.3~0.5 秒
+ *   nudge   「我看一下目录…」 服务端补的过渡语，覆盖工具执行的 1~3 秒
+ *   tools   工具状态条        每次调用一行，跑完打勾
+ *   draft   草稿区（灰色）     模型这一轮说的话，还不知道是过程还是答案
+ *   body    正文区            最终结论 + 结束时渲染的 markdown
+ *   trace   工具轨迹（折叠）   点开看每次调用的完整结果
+ *
+ * draft 和 body 分开，是因为模型的话有两种命运：
+ *   - 这一轮要调工具 → 它是"过程"，调完就该扔掉
+ *   - 这一轮不调工具 → 它就是"答案"，要转正
+ * 如果只有一个容器，扔掉过程时会连答案一起扔掉。
+ */
+function createBotBubble() {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg bot';
+
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.textContent = 'AI';
+
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+
+  const status = document.createElement('div');
+  status.className = 'status';
+  status.textContent = '思考中';
+
+  const nudge = document.createElement('div');
+  nudge.className = 'nudge';
+
+  const tools = document.createElement('div');
+
+  const draft = document.createElement('div');
+  draft.className = 'draft';
+
+  const body = document.createElement('div');
+  body.className = 'body';
+
+  bubble.append(status, nudge, tools, draft, body);
+  wrap.append(who, bubble);
+  list.appendChild(wrap);
+  stickToBottom();
+
+  return { bubble, status, nudge, tools, draft, body };
+}
+
+
+/* ============ 3. SSE 读取（核心） ============ */
+
+/**
+ * 从 fetch 的响应里，一个事件一个事件地回调 onEvent(name, data)。
+ *
+ * Java 同学可以这样对应：
+ *   fetch(...)            ≈ HttpClient.send(...)
+ *   res.body.getReader()  ≈ 拿到 InputStream，只能顺着读，不能回头
+ *   reader.read()         ≈ InputStream.read(buf)，返回 { done, value }
+ *   TextDecoder           ≈ new String(bytes, "UTF-8")
+ *   async/await           ≈ 一个不阻塞线程的同步写法（底层是回调）
+ *
+ * 三个必须理解的点：
+ *
+ * ① **不能用 await res.json()**。那个方法会等响应体全部收完才返回，
+ *    等于把流式退化成了一次性请求——首字延迟立刻回到 1.6 秒。
+ *
+ * ② **网络分块和事件边界毫无关系**。服务端写出去的是
+ *    "event: token\ndata: {...}\n\n"，但它在网上可能被切成
+ *    "event: to" + "ken\ndata: {...}\n\n" 两段到达，也可能三个事件挤在一个 chunk 里。
+ *    所以必须自己留一个 buffer，把碎片拼起来再按 "\n\n" 切事件。
+ *
+ * ③ **TextDecoder 的 { stream: true } 不能省**。一个中文字符在 UTF-8 里是 3 个字节，
+ *    这个 3 字节完全可能被拆到两个 chunk 里。不加 stream 选项，
+ *    decoder 会在每个 chunk 边界把不完整的字节丢掉，中文就会变成乱码或问号。
+ */
+async function streamSSE(url, body, onEvent) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+
+  // res.ok 只代表"建流成功"。建流之后的失败全在 error 事件里，
+  // 因为那时候 HTTP 状态码早就发出去了，改不了（见设计文档 BR-S04）。
+  if (!res.ok) throw new Error(`建流失败 HTTP ${res.status}`);
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buf = '';                        // 跨 chunk 的残留，必须留着
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;                   // 服务端关了连接
+
+    // stream: true = "这次先别急着下结论，字节可能不完整，下次接着解"
+    buf += decoder.decode(value, { stream: true });
+
+    // 一个 SSE 事件以空行结束。可能一次到齐好几个事件，所以要 while 循环切
+    let idx;
+    while ((idx = buf.indexOf('\n\n')) >= 0) {
+      const raw = buf.slice(0, idx);   // 一个完整事件的文本
+      buf = buf.slice(idx + 2);        // 剩下的留给下一轮
+
+      // 一个事件里可能是多行，形如：
+      //   event: token
+      //   data: {"round":2,"text":"沙"}
+      let name = 'message';
+      let data = '';
+      for (const line of raw.split('\n')) {
+        if (line.startsWith('event:')) name = line.slice(6).trim();
+        else if (line.startsWith('data:')) data += line.slice(5).trim();
+        // 以 ":" 开头的是心跳注释行，直接忽略
+      }
+      if (data) onEvent(name, JSON.parse(data));
+    }
+  }
+}
+
+
+/* ============ 4. 事件分发 ============ */
+
+/** 把 event: error 的错误显示在气泡里，而不是静默变成空白 */
+function showError(bubble, message) {
+  bubble.querySelectorAll('.status, .draft').forEach(el => el.remove());
+  const box = document.createElement('div');
+  box.className = 'err-box';
+  box.textContent = '出错了：' + message;
+  bubble.appendChild(box);
+}
+
+/** 把 done 里的 tool_trace 渲染成可折叠的详情，逻辑照搬 demo.html */
+function attachTrace(bubble, trace, meta) {
+  if (!trace || !trace.length) return;
+
+  const box = document.createElement('details');
+  box.className = 'trace';
+  const sum = document.createElement('summary');
+  // 首字和总时长分开显示：两者差值越小，说明"生成答案"占的时间越少，
+  // 时间主要花在模型调用和工具执行上（实测差值只有 200ms 左右）
+  const ttft = meta.ttft_ms == null ? '—' : `${meta.ttft_ms}ms`;
+  sum.textContent =
+    `工具调用 ${trace.length} 次 · ${meta.rounds} 轮 · 首字 ${ttft} / 总 ${meta.elapsed_ms}ms`;
+  box.appendChild(sum);
+
+  trace.forEach(t => {
+    const item = document.createElement('div');
+    item.className = 'item' + (t.ok ? '' : ' err');
+
+    const head = document.createElement('div');
+    const args = JSON.stringify(t.args);
+    head.append(document.createTextNode(`${t.round}. `));
+    const nameEl = document.createElement('b');
+    nameEl.textContent = t.name;                       // 用 textContent，别用 innerHTML
+    head.append(nameEl, document.createTextNode(`(${args}) ${t.ok ? '' : '✕'}`));
+    item.appendChild(head);
+
+    const out = document.createElement('div');
+    out.className = 'out clamped';
+    out.textContent = t.detail || t.summary || '';
+    item.appendChild(out);
+
+    const full = t.detail || t.summary || '';
+    if (t.chars > 100 || t.truncated) {
+      const more = document.createElement('span');
+      more.className = 'more';
+      const label = () => `展开全文（${t.chars} 字符${t.truncated ? '，仅显示前 ' + full.length : ''}）`;
+      more.textContent = label();
+      more.onclick = () => {
+        const on = out.classList.toggle('clamped');
+        more.textContent = on ? label() : '收起';
+      };
+      item.appendChild(more);
+    }
+    box.appendChild(item);
+  });
+
+  bubble.appendChild(box);
+}
+
+/**
+ * 整个页面的核心：一个事件进来，页面对应变化一点。
+ *
+ * 事件一共 7 种，这里只关心 6 种（heartbeat 是注释行，在解析层就丢了）：
+ *
+ *   start      → 流已建立（这里不用做什么，气泡早就建好了）
+ *   token      → 先写草稿区，是过程还是答案还不知道
+ *   round_end  → 这一轮结束，在这里裁定草稿的去留 + 补垫话
+ *   tool_start → 加一条"执行中"的工具条
+ *   tool_end   → 把那条工具条改成"完成/失败"
+ *   done       → 渲染 markdown + 附上工具轨迹
+ *   error      → 显示错误
+ *
+ * @returns {boolean} 是否已经结束（done 或 error）
+ */
+function handleEvent(ui, name, d) {
+  // —— 模型正在吐字 ——
+  if (name === 'token') {
+    ui.status.remove();                // 出字了，"思考中"该消失了
+    ui.draft.textContent += d.text;    // 永远先写草稿区
+    stickToBottom();
+    return false;
+  }
+
+  // —— 这一轮模型调用结束 ——
+  if (name === 'round_end') {
+    if (!d.has_tools) {
+      // 这一轮没要工具 → 它就是答案，草稿转正
+      // 做法是把文字搬进 body，而不是重建 DOM：重建会让滚动位置跳
+      ui.body.textContent += ui.draft.textContent;
+      ui.body.appendChild(document.createElement('br'));
+    }
+    // 不管转正还是丢弃，草稿区都要清空——下一轮从干净的开始
+    ui.draft.textContent = '';
+
+    // 服务端补的过渡语。它不进草稿区，出现了就是定局，直接显示
+    if (d.nudge) ui.nudge.textContent = d.nudge;
+    return false;
+  }
+
+  // —— 工具开始 ——
+  if (name === 'tool_start') {
+    ui.status.remove();
+    const row = document.createElement('div');
+    row.className = 'tool';
+    row.dataset.id = d.id;             // 用 run_id 配对，不用工具名：并行同名会串
+
+    const ico = document.createElement('span');
+    ico.className = 'ico';
+    ico.textContent = '◐';
+    const nm = document.createElement('b');
+    nm.textContent = d.name;
+    const arg = document.createElement('span');
+    arg.textContent = JSON.stringify(d.args || {});
+    const stat = document.createElement('span');
+    stat.className = 'stat';
+    stat.textContent = '执行中';
+
+    row.append(ico, nm, arg, stat);
+    ui.tools.appendChild(row);
+    stickToBottom();
+    return false;
+  }
+
+  // —— 工具结束 ——
+  if (name === 'tool_end') {
+    const row = ui.tools.querySelector(`.tool[data-id="${d.id}"]`);
+    if (row) {
+      row.classList.add(d.ok ? 'done' : 'fail');
+      row.querySelector('.ico').textContent = d.ok ? '✓' : '✕';
+      // t_ms 是服务端打的"距建流多少毫秒"。这一列能看出工具排在第几秒：
+      // 0.6 秒就结束说明工具很快，2 秒才回来说明时间卡在工具上
+      const t = typeof d.t_ms === 'number' ? ` · +${d.t_ms}ms` : '';
+      row.querySelector('.stat').textContent =
+        `${d.chars} 字符${d.truncated ? '（已截断）' : ''}${t}`;
+    }
+    stickToBottom();
+    return false;
+  }
+
+  // —— 全部结束 ——
+  if (name === 'done') {
+    ui.status.remove();
+    ui.draft.remove();
+    ui.body.textContent = '';          // 清掉纯文本，下面整体渲染一次 markdown
+    renderMarkdown(ui.body, d.reply || '（无内容）');
+    attachTrace(ui.bubble, d.tool_trace, d);
+    stickToBottom();
+    return true;
+  }
+
+  // —— 已知失败 ——
+  if (name === 'error') {
+    showError(ui.bubble, d.message);
+    return true;
+  }
+
+  return false;
+}
+
+
+/* ============ 5. 两条发送路径 ============ */
+
+/** 流式：一边收一边画 */
+async function sendStream(text) {
+  const ui = createBotBubble();
+  let finished = false;
+
+  try {
+    await streamSSE('/chat/react/stream',
+      { thread_id: threadId, user_input: text },
+      (name, d) => { finished = handleEvent(ui, name, d); }
+    );
+  } catch (e) {
+    showError(ui.bubble, e.message);
+    return;
+  }
+
+  // 连接结束了，但既没收到 done 也没收到 error —— 这叫"未知失败"。
+  // 必须提示：服务端崩了、被代理掐了、代码有 bug，都会表现成这样。
+  // 不提示的话页面就停在半截话上，用户以为模型就说了这么多。
+  if (!finished) {
+    ui.status.remove();
+    const box = document.createElement('div');
+    box.className = 'err-box';
+    box.textContent = '连接中断：没有收到 done，也没有收到 error';
+    ui.bubble.appendChild(box);
+  }
+}
+
+/** 一次性：v0.2 的老路径，逻辑原样搬过来，用来做对比 */
+async function sendOnce(text) {
+  const ui = createBotBubble();
+  ui.status.textContent = '思考中（一次性模式，要等全部算完）';
+
+  try {
+    const res = await fetch('/chat/react', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ thread_id: threadId, user_input: text })
+    });
+    if (!res.ok) {
+      showError(ui.bubble, `请求失败 HTTP ${res.status}`);
+      return;
+    }
+    const data = await res.json();
+    ui.status.remove();
+    ui.draft.remove();
+    renderMarkdown(ui.body, data.reply || '（无内容）');
+    attachTrace(ui.bubble, data.tool_trace, data);
+    stickToBottom();
+  } catch (e) {
+    showError(ui.bubble, '网络错误：' + e.message);
+  }
+}
+
+async function send() {
+  const text = input.value.trim();
+  if (!text) return;
+
+  input.value = '';
+  btn.disabled = true;
+  addUserMsg(text);
+
+  try {
+    // 开关只是分流，两条路径最终打到同一张图、同一个 thread
+    if (mode.checked) await sendStream(text);
+    else await sendOnce(text);
+  } finally {
+    btn.disabled = false;
+    input.focus();
+  }
+}
+
+
+/* ============ 6. 绑定界面 ============ */
+
+btn.addEventListener('click', send);
+input.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+input.focus();
+</script>
+</body>
+</html>

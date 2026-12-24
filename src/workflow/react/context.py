@@ -68,14 +68,21 @@ def repair_dangling_tool_calls(messages: List) -> tuple:
     断一次，之后**每一次**提问都会 400，因为这个 thread 的历史再也拼不完整了。
     state 是持久化的，框架不会替你修历史——只能自己在下一次请求前扫一遍。
 
+    配对规则（三步）：
+        1. 看到调用 → 入队
+        2. 看到回执 → 在队里就销账，不在队里就丢（孤儿）
+        3. 队里还剩东西（遇到下一条消息、或走到结尾）→ 补一条「未执行」
+
     同时处理反向脏数据：孤儿 ToolMessage（找不到对应的票）直接丢掉。
     """
-    fixed: List = []
-    added: List = []
-    pending: List[str] = []  # 已开票、还没回执的 tool_call_id
+    fixed: List = []   # 修好之后能直接发给模型的完整序列
+    added: List = []   # 本次补出来的回执（fixed 的子集，调用方要写回 state）
+    pending: List[str] = []   # 欠账清单：已开票、还没回执的 tool_call_id
 
     def _fill():
+        """把欠账全部补成「未执行」回执，然后清空。"""
         for cid in pending:
+            # 写明「并未运行」：否则模型会拿空结果编“我已经查过了”
             msg = ToolMessage(
                 content="[未执行] 这条工具调用没有回执（对话中断或轮次超限），该工具并未运行。",
                 tool_call_id=cid,
@@ -86,19 +93,22 @@ def repair_dangling_tool_calls(messages: List) -> tuple:
 
     for msg in messages:
         if isinstance(msg, ToolMessage):
+            # 对应调用不在历史里（被裁掉或丢了）→ 孤儿回执，留着必 400
             if msg.tool_call_id not in pending:
-                continue  # 孤儿回执，留着就是 400
+                continue
+            #如果有tool类型的消息，即与上一条AI Message匹配，这时要清空pending,并追加进fixed
             pending.remove(msg.tool_call_id)
             fixed.append(msg)
             continue
 
-        if pending:  # 遇到下一条正常消息，说明上一张票不会再有回执了
+        # 还没销账就来了下一条消息，说明上一批票不会再有回执，下面的逻辑只针对AI message类型
+        if pending:
             _fill()
         fixed.append(msg)
         for tc in getattr(msg, "tool_calls", None) or []:
             pending.append(tc.get("id"))
 
-    _fill()  # 结尾还悬空的（最常见：force_answer 那一刻）
+    _fill()   # 结尾悬空：force_answer 那一刻最常见
 
     if added:
         logger.warning("修补消息序列：补齐 %d 条回执 %s", len(added), [m.tool_call_id for m in added])

@@ -39,6 +39,20 @@ MAX_CONTEXT_MESSAGES = int(os.getenv("MAX_CONTEXT_MESSAGES", "40"))
 # 工具轨迹里单条结果回传前端的上限（字符）。只影响页面展示，不影响模型看到的内容
 MAX_TRACE_DETAIL = int(os.getenv("MAX_TRACE_DETAIL", "4000"))
 
+# ---------------- v0.3 流式配置 ----------------
+# token 合并时间窗（毫秒）：窗口内到达的增量攒成一次事件再发。
+# 设 0 就是逐字推送——一次回复能到上千个事件，页面反而更卡。
+STREAM_FLUSH_MS = int(os.getenv("STREAM_FLUSH_MS", "60"))
+
+# 心跳间隔（秒）：只发 SSE 注释行，防代理在长时间无数据时断连。
+# 当前直连用不上，留着防以后加反代。
+STREAM_HEARTBEAT_S = int(os.getenv("STREAM_HEARTBEAT_S", "15"))
+
+# 预置垫话开关：工具执行前若模型这轮一个字没说，补一句"我查一下…"。
+# 垫话只进事件流，不进 messages / reply / trace，模型永远不知道自己"说过"。
+# 关掉（STREAM_NUDGE=0）能拿到模型的原话，做开/关对比时用。
+STREAM_NUDGE = os.getenv("STREAM_NUDGE", "1") == "1"
+
 # 遍历时跳过的目录（BR-03）
 SKIP_DIRS = {
     d.strip()
