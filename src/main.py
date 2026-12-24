@@ -1,9 +1,10 @@
 import logging
 import time
 from pathlib import Path
+from typing import Any, AsyncIterator
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
 from src.logging_conf import setup_logging
@@ -17,12 +18,16 @@ from src.tools import TOOLS  # noqa: E402
 from src.config import MAX_TRACE_DETAIL  # noqa: E402
 from src.workflow.builder import graph  # noqa: E402  v0.1 原图，保持不动
 from src.workflow.react.builder import react_graph  # noqa: E402  v0.2 ReAct 图
+from src.stream.emitter import translate  # noqa: E402  v0.3 事件翻译
+from src.stream.checkpoint import get_stream_graph  # noqa: E402  v0.3 异步 checkpointer
+from src.stream.sse import sse_event  # noqa: E402  v0.3 SSE 编码
 
 logger = logging.getLogger("agent.api")
 
 app = FastAPI(title="Tong Agent Studio")
 
 DEMO_PAGE = Path(__file__).parent / "static" / "demo.html"
+DEMO_STREAM_PAGE = Path(__file__).parent / "static" / "demo-stream.html"
 
 
 class ChatReq(BaseModel):
@@ -91,6 +96,72 @@ def chat_react(req: ChatReq):
     }
 
 
+def _stamp(data: dict[str, Any], t0: float) -> dict[str, Any]:
+    """给事件补时间，排查"慢在哪一段"时靠它。
+
+    t_ms     —— 距建流的毫秒偏移。用 monotonic 算差值，系统被校时时不会倒退成负数。
+    epoch_ms —— 服务端发出时刻的绝对时间（1970 年起的毫秒）。
+                刻意不用 "2026-12-24 17:25:17" 这种本地时间字符串：容器默认 TZ 是 UTC，
+                打出来比宿主机的 CST 慢 8 小时，排查时会被这个假象带偏。
+                epoch 与时区无关，前端 new Date(epoch_ms) 自己转本地时区。
+    """
+    return {
+        **data,
+        "t_ms": int((time.monotonic() - t0) * 1000),
+        "epoch_ms": int(time.time() * 1000),
+    }
+
+
+@app.post("/chat/react/stream")
+async def chat_react_stream(req: ChatReq) -> StreamingResponse:
+    """v0.3：同一张图，边跑边说。
+
+    与 /chat/react 的区别只有一条：不等整张图跑完，产生一点发一点。
+    图、工具、提示词全部不动（BR-S01），所以出问题时能拿 /chat/react 当对照组。
+
+    返回类型是 StreamingResponse 而不是 dict：状态码和响应头在函数返回时就定了，
+    之后只能往 body 里追加，改不了状态（BR-S04）。
+    """
+    config = {
+        "configurable": {"thread_id": req.thread_id},
+        "recursion_limit": 15,
+    }
+
+    # rounds=0 不能漏：每次请求都从头计轮次。不加会跨提问累计，
+    # 问到第三四个问题时直接触发兜底，工具根本不执行
+    payload = {
+        "messages": [("user", req.user_input)],
+        "rounds": 0,
+    }
+
+    async def body() -> AsyncIterator[str]:
+        # 零点取在这里而不是模块级：每个请求都要有自己的 t0，
+        # 放在模块级会变成"从服务启动算起"，第二个请求的 t_ms 就从几十万开始
+        t0 = time.monotonic()
+        try:
+            # 为什么不是模块级的 react_graph：那是同步 saver，astream_events
+            # 会调 aget_tuple 直接抛异常（见 src/stream/checkpoint.py 的说明）
+            graph = await get_stream_graph()
+            async for name, data in translate(graph, payload, config):
+                yield sse_event(name, _stamp(data, t0))
+        except Exception as e:  # noqa: BLE001
+            # 响应头已经发出去了，改不了状态码，只能靠事件报错（BR-S04）
+            logger.exception("流式中断")
+            yield sse_event(
+                "error", _stamp({"code": "GRAPH_ERROR", "message": str(e)}, t0)
+            )
+
+    return StreamingResponse(
+        body(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            # 当前直连没有反代，这行是预留：将来加 Nginx 不关 buffering 会整段缓冲
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @app.get("/tools")
 def list_tools():
     """调试用：确认模型看到的工具描述到底是什么。描述写错，模型就会调错工具。"""
@@ -115,6 +186,14 @@ def demo():
     if not DEMO_PAGE.exists():
         return {"detail": "演示页缺失：src/static/demo.html"}
     return FileResponse(DEMO_PAGE)
+
+
+@app.get("/demo/stream")
+def demo_stream():
+    """流式演示页。老页面 /demo 原样保留，用来做对照组。"""
+    if not DEMO_STREAM_PAGE.exists():
+        return {"detail": "演示页缺失：src/static/demo-stream.html"}
+    return FileResponse(DEMO_STREAM_PAGE)
 
 
 # ---------------------------------------------------------------- 工具函数

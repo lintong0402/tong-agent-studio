@@ -17,6 +17,11 @@ services:
       # 不在这里透传的话，命令行里设的变量进不了容器（env_file 只读 .env）。
       - MAX_ROUNDS=${MAX_ROUNDS:-5}
       - MAX_CONTEXT_MESSAGES=${MAX_CONTEXT_MESSAGES:-40}
+      # v0.3 流式（设计文档 §4.6）。同样必须透传，否则宿主机设了也进不来。
+      # 关垫话做对比：STREAM_NUDGE=0 docker compose up -d --build
+      - STREAM_FLUSH_MS=${STREAM_FLUSH_MS:-60}
+      - STREAM_HEARTBEAT_S=${STREAM_HEARTBEAT_S:-15}
+      - STREAM_NUDGE=${STREAM_NUDGE:-1}
     volumes:
       # 读写：SQLite checkpoint 要落盘
       - ./data:/app/data

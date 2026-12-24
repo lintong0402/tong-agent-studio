@@ -32,7 +32,14 @@ from src.workflow.react.nodes import agent_node, force_answer_node, should_conti
 from src.workflow.react.state import ReactState
 
 
-def build_react_graph():
+def build_react_graph(checkpointer=None):
+    """组装编译 ReAct 图。
+
+    checkpointer 默认 None 时用 src/db.py 的同步单例，这是 /chat/react 的路径。
+    流式接口必须传一个异步 checkpointer 进来（见 src/stream/checkpoint.py）：
+    astream_events 走异步执行，会调 aget_tuple，同步 SqliteSaver 没有这个方法。
+    图结构、节点、边、提示词全部与 checkpointer 无关，所以换 saver 不影响行为。
+    """
     builder = StateGraph(ReactState)
 
     # 三个节点：思考 / 执行工具 / 兜底
@@ -64,7 +71,7 @@ def build_react_graph():
 
     # recursion_limit 在 invoke 时传入（见 main.py），这里不设：
     # 它是图级别的熔断，触发时抛异常；真正的终止条件写在 should_continue 里
-    return builder.compile(checkpointer=memory)
+    return builder.compile(checkpointer=checkpointer or memory)
 
 
 react_graph = build_react_graph()

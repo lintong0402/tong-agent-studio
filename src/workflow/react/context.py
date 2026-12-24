@@ -96,11 +96,12 @@ def repair_dangling_tool_calls(messages: List) -> tuple:
             # 对应调用不在历史里（被裁掉或丢了）→ 孤儿回执，留着必 400
             if msg.tool_call_id not in pending:
                 continue
+            #如果有tool类型的消息，即与上一条AI Message匹配，这时要清空pending,并追加进fixed
             pending.remove(msg.tool_call_id)
             fixed.append(msg)
             continue
 
-        # 还没销账就来了下一条消息，说明上一批票不会再有回执
+        # 还没销账就来了下一条消息，说明上一批票不会再有回执，下面的逻辑只针对AI message类型
         if pending:
             _fill()
         fixed.append(msg)
