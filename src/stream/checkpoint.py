@@ -31,21 +31,34 @@ from src.config import CHECKPOINT_DB_PATH
 from src.workflow.react.builder import build_react_graph
 
 _graph: CompiledStateGraph | None = None
+_conn: aiosqlite.Connection | None = None
 _lock = asyncio.Lock()
 
 
 async def get_stream_graph() -> CompiledStateGraph:
     """返回绑定了异步 checkpointer 的图，进程内只建一次。"""
-    global _graph
+    global _graph, _conn
     if _graph is not None:
         return _graph
 
     async with _lock:
         if _graph is None:
-            conn = await aiosqlite.connect(CHECKPOINT_DB_PATH)
-            # 不主动 close：连接要活到进程结束。
-            # 要说严谨，应该在 FastAPI 的 lifespan 里关；当前单进程、单连接，
-            # 进程退出时由 OS 回收，先把复杂度留在这一层之外。
-            _graph = build_react_graph(checkpointer=AsyncSqliteSaver(conn))
+            # 连接要活到进程结束，所以留在模块变量里而不是函数局部
+            _conn = await aiosqlite.connect(CHECKPOINT_DB_PATH)
+            _graph = build_react_graph(checkpointer=AsyncSqliteSaver(_conn))
 
     return _graph
+
+
+async def close_stream_graph() -> None:
+    """关掉懒加载的连接，只给一次性脚本用。
+
+    服务进程不需要调（它本来就该活到进程结束）。但脚本需要：
+    aiosqlite 连接背后带一个后台线程，不 close 的话 Python 进程不会退出，
+    表现就是"日志里已经打出 done 了，命令行却一直卡着不返回"。
+    """
+    global _graph, _conn
+    if _conn is not None:
+        await _conn.close()
+    _conn = None
+    _graph = None
